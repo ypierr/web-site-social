@@ -1,0 +1,28 @@
+name: Testes
+
+on:
+  push:
+    branches: [main, "hardening/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  django-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+      - name: Instalar dependências
+        run: python -m pip install -r requirements-lock.txt
+      - name: Verificar configurações
+        working-directory: bookmarks
+        run: python manage.py check
+      - name: Executar testes
+        working-directory: bookmarks
+        run: python manage.py test

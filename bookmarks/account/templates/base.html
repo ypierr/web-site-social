@@ -37,7 +37,7 @@
     <ul class="messages">
       {% for message in messages %}
         <li class="{{ message.tags }}">
-          {{ message|safe }}
+          {{ message }}
           <a href="#" class="close">x</a>
         </li>
       {% endfor %}
@@ -51,7 +51,6 @@
   <script>
     const csrftoken = Cookies.get('csrftoken');
     document.addEventListener('DOMContentLoaded', (event) => {
-      // DOM loaded
       {% block domready %}
       {% endblock %}
     })
