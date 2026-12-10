@@ -12,53 +12,52 @@ from actions.utils import create_action
 from .forms import ImageCreateForm
 from .models import Image
 
-# connect to redis
-r = redis.Redis(
+
+redis_client = redis.Redis(
     host=settings.REDIS_HOST,
     port=settings.REDIS_PORT,
     db=settings.REDIS_DB,
+    socket_connect_timeout=1,
+    socket_timeout=1,
 )
 
 
 @login_required
 def image_create(request):
-    if request.method == 'POST':
-        # form is sent
+    if request.method == "POST":
         form = ImageCreateForm(data=request.POST)
         if form.is_valid():
-            # form data is valid
-            cd = form.cleaned_data
             new_image = form.save(commit=False)
-            # assign current user to the item
             new_image.user = request.user
             new_image.save()
-            create_action(request.user, 'bookmarked image', new_image)
-            messages.success(request, 'Image added successfully')
-            # redirect to new created image detail view
+            create_action(request.user, "bookmarked image", new_image)
+            messages.success(request, "Imagem adicionada com sucesso.")
             return redirect(new_image.get_absolute_url())
     else:
-        # build form with data provided by the bookmarklet via GET
         form = ImageCreateForm(data=request.GET)
+
     return render(
         request,
-        'images/image/create.html',
-        {'section': 'images', 'form': form},
+        "images/image/create.html",
+        {"section": "images", "form": form},
     )
 
 
 def image_detail(request, id, slug):
     image = get_object_or_404(Image, id=id, slug=slug)
-    # increment total image views by 1
-    total_views = r.incr(f'image:{image.id}:views')
-    # increment image ranking by 1
-    r.zincrby('image_ranking', 1, image.id)
+    try:
+        total_views = redis_client.incr(f"image:{image.id}:views")
+        redis_client.zincrby("image_ranking", 1, image.id)
+    except redis.RedisError:
+        total_views = 0
+
     return render(
         request,
-        'images/image/detail.html',
+        "images/image/detail.html",
         {
-            'section': 'images',
-            'image': image,
-            'total_views': total_views,
+            "section": "images",
+            "image": image,
+            "total_views": total_views,
         },
     )
 
@@ -66,70 +65,76 @@ def image_detail(request, id, slug):
 @login_required
 @require_POST
 def image_like(request):
-    image_id = request.POST.get('id')
-    action = request.POST.get('action')
-    if image_id and action:
-        try:
-            image = Image.objects.get(id=image_id)
-            if action == 'like':
-                image.users_like.add(request.user)
-                create_action(request.user, 'likes', image)
-            else:
-                image.users_like.remove(request.user)
-            return JsonResponse({'status': 'ok'})
-        except Image.DoesNotExist:
-            pass
-    return JsonResponse({'status': 'error'})
+    image_id = request.POST.get("id")
+    action = request.POST.get("action")
+
+    if action not in {"like", "unlike"} or not image_id:
+        return JsonResponse({"status": "error"}, status=400)
+
+    image = get_object_or_404(Image, id=image_id)
+    if action == "like":
+        if not image.users_like.filter(pk=request.user.pk).exists():
+            image.users_like.add(request.user)
+            create_action(request.user, "likes", image)
+    else:
+        image.users_like.remove(request.user)
+
+    return JsonResponse({"status": "ok"})
 
 
 @login_required
 def image_list(request):
-    images = Image.objects.all()
-    paginator = Paginator(images, 8)
-    page = request.GET.get('page')
-    images_only = request.GET.get('images_only')
+    paginator = Paginator(Image.objects.all(), 8)
+    page = request.GET.get("page")
+    images_only = request.GET.get("images_only")
+
     try:
         images = paginator.page(page)
     except PageNotAnInteger:
-        # If page is not an integer deliver the first page
         images = paginator.page(1)
     except EmptyPage:
         if images_only:
-            # If AJAX request and page out of range
-            # return an empty page
-            return HttpResponse('')
-        # If page out of range return last page of results
+            return HttpResponse("")
         images = paginator.page(paginator.num_pages)
-    if images_only:
-        return render(
-            request,
-            'images/image/list_images.html',
-            {'section': 'images', 'images': images},
-        )
+
+    template = (
+        "images/image/list_images.html"
+        if images_only
+        else "images/image/list.html"
+    )
     return render(
         request,
-        'images/image/list.html',
-        {'section': 'images', 'images': images},
+        template,
+        {"section": "images", "images": images},
     )
 
 
 @login_required
 def image_ranking(request):
-    # get image ranking dictionary
-    image_ranking = r.zrange(
-        'image_ranking', 0, -1,
-        desc=True
-    )[:10]
-    image_ranking_ids = [int(id) for id in image_ranking]
-    # get most viewed images
-    most_viewed = list(
-        Image.objects.filter(
-            id__in=image_ranking_ids
-        )
-    )
-    most_viewed.sort(key=lambda x: image_ranking_ids.index(x.id))
+    try:
+        ranking_ids = redis_client.zrevrange("image_ranking", 0, 9)
+    except redis.RedisError:
+        ranking_ids = []
+
+    image_ids = []
+    for value in ranking_ids:
+        try:
+            image_ids.append(int(value))
+        except (TypeError, ValueError):
+            continue
+
+    images_by_id = {
+        image.id: image
+        for image in Image.objects.filter(id__in=image_ids)
+    }
+    most_viewed = [
+        images_by_id[image_id]
+        for image_id in image_ids
+        if image_id in images_by_id
+    ]
+
     return render(
         request,
-        'images/image/ranking.html',
-        {'section': 'images', 'most_viewed': most_viewed},
+        "images/image/ranking.html",
+        {"section": "images", "most_viewed": most_viewed},
     )
