@@ -37,14 +37,25 @@ Na pasta raiz do repositório, execute no PowerShell:
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements-lock.txt
 Copy-Item .env.example bookmarks/.env
+```
+
+Edite `bookmarks/.env` antes de iniciar. Para desenvolvimento local, mantenha `DEBUG=True` e os hosts locais em `ALLOWED_HOSTS`. Gere uma chave secreta própria com:
+
+```powershell
+.\.venv\Scripts\python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+Copie o valor gerado para `SECRET_KEY` em `bookmarks/.env`. Depois execute:
+
+```powershell
 .\.venv\Scripts\python bookmarks/manage.py migrate
 .\.venv\Scripts\python bookmarks/manage.py createsuperuser
 .\.venv\Scripts\python bookmarks/manage.py runserver
 ```
 
-Edite `bookmarks/.env` antes de publicar ou compartilhar o ambiente. Gere uma chave secreta própria e ajuste `ALLOWED_HOSTS` para os domínios utilizados. Não reutilize a chave de exemplo.
-
 Acesse http://127.0.0.1:8000/account/.
+
+Nunca utilize `DEBUG=True` ou uma chave de exemplo em produção. Configure também `ALLOWED_HOSTS` com os domínios reais.
 
 ## Redis
 
